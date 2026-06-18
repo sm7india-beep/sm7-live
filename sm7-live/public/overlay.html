@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>SM7 Live — Overlay</title>
+<link rel="stylesheet" href="/theme.css" />
+<style>
+  /* For vMix/OBS browser source, set the source background to transparent and
+     the body background here to transparent. Kept light for the demo. */
+  body { display: flex; align-items: center; justify-content: center; min-height: 100vh; }
+  .bug {
+    background: var(--card); border: 1px solid var(--line); border-radius: 16px;
+    padding: 18px 20px; min-width: 320px; box-shadow: 0 6px 24px rgba(19,23,34,0.08);
+  }
+  .row { display: flex; align-items: center; gap: 10px; }
+  .live { background: var(--signal-orange); color: #fff; font-size: 12px; font-weight: 700;
+          padding: 3px 8px; border-radius: 6px; letter-spacing: .5px; }
+  .team { font-size: 15px; color: var(--muted); }
+  .big { font-size: 44px; font-weight: 800; line-height: 1; margin: 6px 0; }
+  .over { font-size: 18px; color: var(--court-blue); font-weight: 700; }
+  .batters { font-size: 14px; color: var(--ink); margin-top: 6px; }
+  .recent { margin-top: 10px; }
+  .recent span { display:inline-block; min-width:28px; text-align:center; padding:5px 7px; margin:2px;
+                 border-radius:8px; background:#f1f4f8; font-size:14px; font-weight:600; }
+  .wheel { display:block; margin: 12px auto 0; }
+</style>
+</head>
+<body>
+<div class="bug">
+  <div class="row">
+    <span class="live">LIVE</span>
+    <span class="team" id="team">Sunrisers</span>
+  </div>
+  <div class="row" style="align-items:baseline; gap:14px;">
+    <span class="big" id="score">0/0</span>
+    <span class="over" id="over">0.0</span>
+  </div>
+  <div class="batters" id="batters">&mdash;</div>
+  <div class="recent" id="recent"></div>
+  <canvas class="wheel" id="wheel" width="160" height="160"></canvas>
+</div>
+
+<script>
+  const MATCH = "22222222-2222-2222-2222-222222222222";
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  let ws;
+
+  function connect() {
+    ws = new WebSocket(proto + "://" + location.host + "/ws?match=" + MATCH);
+    ws.onmessage = (ev) => {
+      const msg = JSON.parse(ev.data);
+      if (msg.type === "state") render(msg.state, msg.over);
+    };
+    ws.onclose = () => setTimeout(connect, 1500); // auto-reconnect
+  }
+  connect();
+
+  const ctx = document.getElementById("wheel").getContext("2d");
+  function drawWheel(shots) {
+    ctx.clearRect(0, 0, 160, 160);
+    ctx.strokeStyle = "#1d9e5e"; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(80, 80, 76, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = "#131722";
+    ctx.beginPath(); ctx.arc(80, 80, 3, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "#ff5722"; ctx.lineWidth = 1.5;
+    (shots || []).forEach((p) => {
+      ctx.beginPath(); ctx.moveTo(80, 80);
+      ctx.lineTo(80 + p.x * 76, 80 - p.y * 76); ctx.stroke();
+    });
+  }
+
+  function render(s, over) {
+    document.getElementById("team").textContent = s.battingTeam;
+    document.getElementById("score").textContent = s.runs + "/" + s.wickets;
+    document.getElementById("over").textContent = over;
+    document.getElementById("batters").textContent = s.striker + "* \u00b7 " + s.nonStriker;
+    document.getElementById("recent").innerHTML =
+      (s.recent || []).map((t) => "<span>" + t + "</span>").join("");
+    drawWheel(s.shots);
+  }
+  drawWheel([]);
+</script>
+</body>
+</html>

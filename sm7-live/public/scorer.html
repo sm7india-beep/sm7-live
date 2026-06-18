@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+<title>SM7 Live — Scorer</title>
+<link rel="stylesheet" href="/theme.css" />
+<style>
+  .score { font-size: 34px; font-weight: 700; }
+  .over { color: var(--muted); font-size: 15px; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .runbtn { font-size: 20px; font-weight: 600; }
+  .extras { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 10px; }
+  .extra.active { border-color: var(--court-blue); color: var(--court-blue); background: #eef3ff; }
+  .field { width: 100%; max-width: 280px; aspect-ratio: 1; margin: 12px auto 0; display: block;
+           border-radius: 50%; background: #eaf4ec; border: 2px solid var(--pitch-green); touch-action: none; }
+  .recent span { display:inline-block; min-width:26px; text-align:center; padding:4px 6px; margin:2px;
+                 border-radius:8px; background:#f1f4f8; font-size:13px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <h1 id="teams">Sunrisers vs Warriors</h1>
+    <div><span class="score" id="score">0/0</span> <span class="over" id="over">(0.0)</span></div>
+    <div class="muted" id="batters" style="margin-top:4px;">&mdash;</div>
+    <div class="recent" id="recent" style="margin-top:8px;"></div>
+  </div>
+
+  <div class="card" style="margin-top:12px;">
+    <div class="muted">Tap where the ball went (optional &mdash; feeds the wagon wheel)</div>
+    <canvas class="field" id="field" width="280" height="280"></canvas>
+  </div>
+
+  <div class="card" style="margin-top:12px;">
+    <div class="extras">
+      <button class="extra" data-extra="wide">Wide</button>
+      <button class="extra" data-extra="noball">No ball</button>
+      <button class="extra" data-extra="legbye">Leg bye</button>
+    </div>
+    <div class="grid" style="margin-top:10px;">
+      <button class="runbtn" data-runs="0">0</button>
+      <button class="runbtn" data-runs="1">1</button>
+      <button class="runbtn" data-runs="2">2</button>
+      <button class="runbtn" data-runs="3">3</button>
+      <button class="runbtn" data-runs="4" style="color:var(--boundary-gold);">4</button>
+      <button class="runbtn" data-runs="6" style="color:var(--boundary-gold);">6</button>
+    </div>
+    <button id="wicket" style="width:100%; margin-top:10px; color:var(--signal-orange); border-color:var(--signal-orange); font-weight:600;">Wicket</button>
+  </div>
+</div>
+
+<script>
+  const TENANT = "11111111-1111-1111-1111-111111111111";
+  const MATCH  = "22222222-2222-2222-2222-222222222222";
+
+  let extra = "none";
+  let shot = null;
+
+  const field = document.getElementById("field");
+  const ctx = field.getContext("2d");
+  function drawField() {
+    ctx.clearRect(0, 0, 280, 280);
+    ctx.strokeStyle = "#1d9e5e"; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(140, 0); ctx.lineTo(140, 280); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, 140); ctx.lineTo(280, 140); ctx.stroke();
+    ctx.fillStyle = "#131722";
+    ctx.beginPath(); ctx.arc(140, 140, 4, 0, Math.PI * 2); ctx.fill();
+    if (shot) {
+      const px = 140 + shot.x * 140, py = 140 - shot.y * 140;
+      ctx.strokeStyle = "#ff5722"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(140, 140); ctx.lineTo(px, py); ctx.stroke();
+      ctx.fillStyle = "#ff5722";
+      ctx.beginPath(); ctx.arc(px, py, 5, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  drawField();
+  field.addEventListener("pointerdown", (e) => {
+    const r = field.getBoundingClientRect();
+    const cx = (e.clientX - r.left) / r.width * 280;
+    const cy = (e.clientY - r.top) / r.height * 280;
+    shot = { x: (cx - 140) / 140, y: (140 - cy) / 140 };
+    drawField();
+  });
+
+  document.querySelectorAll(".extra").forEach((b) => {
+    b.addEventListener("click", () => {
+      const val = b.dataset.extra;
+      extra = (extra === val) ? "none" : val;
+      document.querySelectorAll(".extra").forEach((x) => x.classList.remove("active"));
+      if (extra !== "none") b.classList.add("active");
+    });
+  });
+
+  async function send(runs, wicket) {
+    const body = {
+      runs, extra, wicket,
+      shotX: shot ? +shot.x.toFixed(3) : undefined,
+      shotY: shot ? +shot.y.toFixed(3) : undefined,
+    };
+    try {
+      const res = await fetch("/api/matches/" + MATCH + "/balls", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-tenant-id": TENANT },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (data.state) render(data.state, data.over);
+    } catch (err) { console.error(err); }
+    extra = "none"; shot = null;
+    document.querySelectorAll(".extra").forEach((x) => x.classList.remove("active"));
+    drawField();
+  }
+
+  document.querySelectorAll(".runbtn").forEach((b) =>
+    b.addEventListener("click", () => send(Number(b.dataset.runs), false)));
+  document.getElementById("wicket").addEventListener("click", () => send(0, true));
+
+  function render(s, over) {
+    document.getElementById("score").textContent = s.runs + "/" + s.wickets;
+    document.getElementById("over").textContent = "(" + over + ")";
+    document.getElementById("batters").textContent = s.striker + "* \u00b7 " + s.nonStriker;
+    document.getElementById("recent").innerHTML =
+      (s.recent || []).map((t) => "<span>" + t + "</span>").join("");
+  }
+</script>
+</body>
+</html>
